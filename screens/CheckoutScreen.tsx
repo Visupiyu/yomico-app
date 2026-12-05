@@ -38,7 +38,9 @@ import {
 
 import {
   API_BASE_URL,
+  appVersionHeaders,
   generateIdempotencyKey,
+  handleAppUpdateRequired,
 } from "../services/apiConfig";
 
 import {
@@ -556,6 +558,7 @@ setCartItemsTotalMRP(
             headers: {
               "Content-Type": "application/json",
               Authorization: `Bearer ${idToken}`,
+              ...appVersionHeaders(),
             },
             body: JSON.stringify({
               idempotencyKey,
@@ -603,6 +606,11 @@ setCartItemsTotalMRP(
         });
 
       if (!response.ok) {
+
+        // This build is no longer supported: show the update prompt.
+        if (handleAppUpdateRequired(data)) {
+          return;
+        }
 
         if (
           data.error === "Your cart is empty."
@@ -766,6 +774,7 @@ setCartItemsTotalMRP(
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${idToken}`,
+            ...appVersionHeaders(),
           },
           body: JSON.stringify({
             customerName: name.trim(),
@@ -797,6 +806,11 @@ setCartItemsTotalMRP(
       await createResponse.json().catch(() => ({}));
 
     if (!createResponse.ok) {
+
+      // This build is no longer supported: show the update prompt.
+      if (handleAppUpdateRequired(createData)) {
+        return;
+      }
 
       if (createData.error === "Your cart is empty.") {
 
@@ -907,6 +921,9 @@ setCartItemsTotalMRP(
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${idToken}`,
+            // Sent for visibility only: finalize-payment is never version-
+            // gated, because the customer has already paid at this point.
+            ...appVersionHeaders(),
           },
           body: JSON.stringify({
             razorpay_order_id: paymentResult.razorpay_order_id,

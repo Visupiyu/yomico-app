@@ -20,13 +20,13 @@ import {
 } from "@expo/vector-icons";
 
 import {
-  addDoc,
   collection,
   getDocs,
   query,
   where,
-  serverTimestamp,
 } from "firebase/firestore";
+
+import { API_BASE_URL, appVersionHeaders, handleAppUpdateRequired } from "../services/apiConfig";
 
 import {
   auth,
@@ -178,44 +178,24 @@ export default function ProductQuestionsScreen() {
       setSubmitting(true);
 
 
-      await addDoc(
-        collection(
-          db,
-          "productQuestions"
-        ),
+      // Asked through the server (app/api/products/[id]/questions on the web
+      // app): the public question carries your name and question only — your
+      // uid, e-mail and the seller's id are kept off the publicly readable
+      // document, and the seller is taken from the product itself.
+      const idToken = await user.getIdToken();
+      const response = await fetch(
+        `${API_BASE_URL}/api/products/${encodeURIComponent(productId)}/questions`,
         {
-
-          productId: productId,
-
-productName: productName,
-
-vendorId: vendorId,
-
-vendorName: vendorName,
-
-userId: user.uid,
-
-          customerName:
-            user.displayName ||
-            "Customer",
-
-          customerEmail:
-            user.email || "",
-
-          question:
-            question.trim(),
-
-          answer:
-            "",
-
-          status:
-            "Pending",
-
-          createdAt:
-            serverTimestamp(),
-
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}`, ...appVersionHeaders() },
+          body: JSON.stringify({ question: question.trim() }),
         }
       );
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        if (handleAppUpdateRequired(result)) return;
+        throw new Error(typeof result?.error === "string" ? result.error : `question ${response.status}`);
+      }
 
 
       setQuestion("");

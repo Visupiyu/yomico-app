@@ -27,12 +27,6 @@ import {
   doc,
   getDoc,
   updateDoc,
-  addDoc,
-  collection,
-  serverTimestamp,
-  getDocs,
-  query,
-  where,
 } from "firebase/firestore";
 
 import {
@@ -42,7 +36,7 @@ import {
 } from "../firebase/firebase";
 import { addToCart } from "../services/cartService";
 import { getProductById } from "../services/productService";
-import { API_BASE_URL } from "../services/apiConfig";
+import { API_BASE_URL, appVersionHeaders, handleAppUpdateRequired } from "../services/apiConfig";
 import { getStatusColors } from "../utils/orderStatus";
 import {
   formatPaymentMethod,
@@ -53,7 +47,6 @@ import * as ImagePicker from "expo-image-picker";
 import {
   ref,
   uploadBytes,
-  getDownloadURL,
 } from "firebase/storage";
 import {
   getOrderShipments,
@@ -215,59 +208,43 @@ async function submitReview(
 
 
   try {
-    const existingReviewQuery =
-  query(
-    collection(
-      db,
-      "reviews"
-    ),
-    where(
-      "orderId",
-      "==",
-      order.id
-    ),
-    where(
-      "productId",
-      "==",
-      product.productId ||
-        product.id
-    ),
-    where(
-      "userId",
-      "==",
-      user.uid
-    )
-  );
+    // Reviews are created by the server (app/api/mobile/reviews on the web
+    // app): it checks the order is yours and Delivered, keeps your uid, order
+    // id and the seller id OFF the public review, and enforces one review per
+    // order + product. The duplicate pre-check below only avoids uploading
+    // photos for a review the server would refuse.
+    const productId = product.productId || product.id;
+    const idToken = await user.getIdToken();
+    const statusResponse = await fetch(
+      `${API_BASE_URL}/api/mobile/reviews?orderId=${encodeURIComponent(order.id)}`,
+      { headers: { Authorization: `Bearer ${idToken}`, ...appVersionHeaders() } }
+    );
+    if (!statusResponse.ok) {
+      const statusData = await statusResponse.json().catch(() => ({}));
+      if (handleAppUpdateRequired(statusData)) return;
+    }
+    if (statusResponse.ok) {
+      const status = await statusResponse.json().catch(() => ({}));
+      if (Array.isArray(status?.reviewedProductIds) && status.reviewedProductIds.includes(productId)) {
+        Alert.alert(
+          "Already Reviewed",
+          "You have already reviewed this product."
+        );
+        return;
+      }
+    }
 
-const existingReviews =
-  await getDocs(
-    existingReviewQuery
-  );
-
-if (
-  !existingReviews.empty
-) {
-
-  Alert.alert(
-    "Already Reviewed",
-    "You have already reviewed this product."
-  );
-
-  return;
-
-}
-
-    const photoUrls: string[] = [];
+    // Uploaded to your own folder; the server moves each photo to a public
+    // path that does not contain your uid when it creates the review.
+    const photoPaths: string[] = [];
 
     for (let i = 0; i < photoUris.length; i++) {
 
       const response = await fetch(photoUris[i]);
       const blob = await response.blob();
 
-      const photoRef = ref(
-        storage,
-        `reviews/${user.uid}/${Date.now()}-${i}.jpg`
-      );
+      const photoPath = `reviews/${user.uid}/${Date.now()}-${i}.jpg`;
+      const photoRef = ref(storage, photoPath);
 
       // blob.type from fetch(localUri).blob() is unreliable on Android
       // (often empty or "application/octet-stream"), and storage.rules'
@@ -277,58 +254,39 @@ if (
       // the path's fixed .jpg extension.
       await uploadBytes(photoRef, blob, { contentType: "image/jpeg" });
 
-      const downloadUrl = await getDownloadURL(photoRef);
-
-      photoUrls.push(downloadUrl);
+      photoPaths.push(photoPath);
 
     }
 
-    await addDoc(
-      collection(
-        db,
-        "reviews"
-      ),
-      {
+    const submitResponse = await fetch(`${API_BASE_URL}/api/mobile/reviews`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}`, ...appVersionHeaders() },
+      body: JSON.stringify({
+        orderId: order.id,
+        productId,
+        rating,
+        review: reviewText.trim(),
+        photoPaths,
+      }),
+    });
 
-        productId:
-          product.productId ||
-          product.id,
+    if (submitResponse.status === 409) {
+      Alert.alert(
+        "Already Reviewed",
+        "You have already reviewed this product."
+      );
+      return;
+    }
 
-        productName:
-          product.name,
-
-        vendorId:
-          product.vendorId || "",
-
-        vendorName:
-          product.vendorName || "",
-
-        orderId:
-          order.id,
-
-        userId:
-          user.uid,
-
-        customerName:
-          order.customerName,
-
-        customerEmail:
-          user.email || "",
-
-        rating:
-          rating,
-
-        review:
-          reviewText.trim(),
-
-        photos:
-          photoUrls,
-
-        createdAt:
-          serverTimestamp(),
-
-      }
-    );
+    if (!submitResponse.ok) {
+      const result = await submitResponse.json().catch(() => ({}));
+      if (handleAppUpdateRequired(result)) return;
+      Alert.alert(
+        "Error",
+        typeof result?.error === "string" ? result.error : "Unable to submit your review."
+      );
+      return;
+    }
 
 
     Alert.alert(
