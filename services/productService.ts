@@ -29,7 +29,28 @@ export async function getHiddenCategoryIds(): Promise<string[]> {
 }
 
 function isHiddenCategory(product: any, hiddenIds: string[]) {
-  return hiddenIds.includes(String(product.categoryId || ""));
+  const rawCategoryId = String(product.categoryId || "").trim();
+  const rawCategory = String(product.category || "").trim();
+  const candidate = (rawCategoryId || rawCategory).toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_|_$/g, "");
+
+  // Current nested category IDs retain their root category as a prefix.
+  if (hiddenIds.some((id) => candidate === id || candidate.startsWith(`${id}_`))) {
+    return true;
+  }
+
+  // Older product records may have only a display-name category field.
+  const legacyNames: Record<string, string> = {
+    APPLIANCES: "APPLIANCES",
+    BOOKS: "BOOKS",
+    MOBILES: "MOBILES",
+    FURNITURE: "FURNITURE",
+    ELECTRONICS: "ELECTRONICS",
+    "KIDS FASHION": "KIDS_FASHION",
+  };
+  const legacyId = legacyNames[rawCategory.toUpperCase()];
+  return Boolean(legacyId && hiddenIds.includes(legacyId));
 }
 
 /*
@@ -79,7 +100,9 @@ function normalizeProduct(id: string, data: any) {
     vendorName: data.vendorName || "",
     stock: data.stock,
     category: data.category || data.categoryId || "",
-    categoryId: data.categoryId || "",
+    // Keep the legacy category field available as a fallback when old
+    // documents do not have categoryId.
+    categoryId: data.categoryId || data.category || "",
     variants: hasCompatibleVariantShape ? rawVariants : [],
   };
 
