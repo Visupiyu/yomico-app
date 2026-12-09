@@ -5,10 +5,40 @@ import {
   getDocs,
   orderBy,
   query,
-  where,
 } from "firebase/firestore";
 
 import { db } from "../firebase/firebase";
+
+export const DEFAULT_HIDDEN_CATEGORY_IDS = [
+  "APPLIANCES", "BOOKS", "MOBILES", "FURNITURE", "ELECTRONICS", "KIDS_FASHION",
+] as const;
+
+export async function getHiddenCategoryIds(): Promise<string[]> {
+  try {
+    const snapshot = await getDoc(doc(db, "settings", "categoryVisibility"));
+    if (!snapshot.exists()) return [...DEFAULT_HIDDEN_CATEGORY_IDS];
+    const ids = snapshot.data().hiddenCategoryIds;
+    if (!Array.isArray(ids) || !ids.every((id: unknown) => typeof id === "string")) {
+      return [...DEFAULT_HIDDEN_CATEGORY_IDS];
+    }
+    return [...new Set(ids)];
+  } catch (error) {
+    console.log("Category visibility loading error:", error);
+    return [...DEFAULT_HIDDEN_CATEGORY_IDS];
+  }
+}
+
+function isHiddenCategory(product: any, hiddenIds: string[]) {
+  const candidates = [product.categoryId, product.category]
+    .filter((value) => typeof value === "string" && value.trim())
+    .map((value: string) => value.trim().toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "_")
+      .replace(/^_|_$/g, ""));
+
+  return hiddenIds.some((id) =>
+    candidates.some((candidate) => candidate === id || candidate.startsWith(`${id}_`))
+  );
+}
 
 /*
   Real Firestore product documents (created by the web seller flow)
@@ -57,6 +87,9 @@ function normalizeProduct(id: string, data: any) {
     vendorName: data.vendorName || "",
     stock: data.stock,
     category: data.category || data.categoryId || "",
+    // Keep the legacy category field available as a fallback when old
+    // documents do not have categoryId.
+    categoryId: data.categoryId || data.category || "",
     variants: hasCompatibleVariantShape ? rawVariants : [],
   };
 
@@ -75,8 +108,8 @@ export async function getProducts() {
     const products = snapshot.docs.map((doc) =>
       normalizeProduct(doc.id, doc.data())
     );
-
-    return products;
+    const hiddenIds = await getHiddenCategoryIds();
+    return products.filter((product) => !isHiddenCategory(product, hiddenIds));
 
   } catch (error) {
 
@@ -98,10 +131,9 @@ export async function getProductById(id: string) {
       return null;
     }
 
-    return normalizeProduct(
-      snapshot.id,
-      snapshot.data()
-    );
+    const product = normalizeProduct(snapshot.id, snapshot.data());
+    const hiddenIds = await getHiddenCategoryIds();
+    return isHiddenCategory(product, hiddenIds) ? null : product;
 
   } catch (error) {
 
@@ -115,19 +147,13 @@ export async function getProductById(id: string) {
 export async function getProductsByCategory(category: string) {
   try {
 
-    const q = query(
-      collection(db, "products"),
-      where("category", "==", category),
-      orderBy("createdAt", "desc")
+    const products = await getProducts();
+    const requested = category.trim().toLowerCase();
+    const requestedId = category.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+    return products.filter((product: any) =>
+      String(product.category || "").trim().toLowerCase() === requested ||
+      String(product.categoryId || "").trim().toUpperCase() === requestedId
     );
-
-    const snapshot = await getDocs(q);
-
-    const products = snapshot.docs.map((doc) =>
-      normalizeProduct(doc.id, doc.data())
-    );
-
-    return products;
 
   } catch (error) {
 
