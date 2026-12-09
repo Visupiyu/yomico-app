@@ -19,7 +19,7 @@ import {
 } from "react-native";
 
 import { MaterialIcons } from "@expo/vector-icons";
-import { getProducts } from "../services/productService";
+import { getProducts, getHiddenCategoryIds, DEFAULT_HIDDEN_CATEGORY_IDS } from "../services/productService";
 import { getRecentlyViewed } from "../services/recentlyViewedService";
 import ProductCard from "../components/ProductCard";
 import { useNavigation } from "@react-navigation/native";
@@ -46,15 +46,7 @@ export default function HomeScreen() {
 
   const heroSlides = [
     {
-      image: require("../assets/home/hero-smartphones.png"),
-      category: "Mobiles",
-    },
-    {
       image: require("../assets/home/hero-big-deals.png"),
-      category: null,
-    },
-    {
-      image: require("../assets/home/hero-home-appliances.png"),
       category: null,
     },
     {
@@ -64,6 +56,7 @@ export default function HomeScreen() {
   ];
 
   const [products, setProducts] = useState<any[]>([]);
+  const [hiddenCategoryIds, setHiddenCategoryIds] = useState<string[]>([...DEFAULT_HIDDEN_CATEGORY_IDS]);
   const [loading, setLoading] = useState(true);
 
   const [defaultAddress, setDefaultAddress] = useState<any>(null);
@@ -76,6 +69,7 @@ export default function HomeScreen() {
 
   useEffect(() => {
     loadProducts();
+    getHiddenCategoryIds().then(setHiddenCategoryIds);
     loadDefaultAddress();
     loadRecentlyViewed();
   }, []);
@@ -163,15 +157,15 @@ export default function HomeScreen() {
   }
 
   const categories = [
-    { name: "Grocery", icon: "🍎" },
-    { name: "Mobiles", icon: "📱" },
-    { name: "Fashion", icon: "👕" },
-    { name: "Beauty", icon: "💄" },
-    { name: "Furniture", icon: "🛋️" },
-    { name: "Kids", icon: "👶" },
-    { name: "Dairy", icon: "🥛" },
-    { name: "Pharmacy", icon: "💊" },
-  ];
+    { name: "Grocery", icon: "🍎", categoryId: "GROCERY" },
+    { name: "Fashion", icon: "👕", categoryId: "FASHION" },
+    { name: "Beauty", icon: "💄", categoryId: "BEAUTY" },
+    { name: "Dairy", icon: "🥛", categoryId: "DAIRY" },
+    { name: "Pharmacy", icon: "💊", categoryId: "PHARMACY" },
+    { name: "Accessories", icon: "🔌", categoryId: "ACCESSORIES" },
+    { name: "Pet Supplies", icon: "🐾", categoryId: "PET_SUPPLIES" },
+    { name: "Toys", icon: "🧸", categoryId: "TOYS" },
+  ].filter((category) => !hiddenCategoryIds.includes(category.categoryId));
 
   const trendingProducts = products.slice(0, 8);
   const bestSellerProducts = [...products]
