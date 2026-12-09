@@ -140,9 +140,10 @@ export async function getProductsByCategory(category: string) {
 
     const products = await getProducts();
     const requested = category.trim().toLowerCase();
+    const requestedId = category.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_");
     return products.filter((product: any) =>
       String(product.category || "").trim().toLowerCase() === requested ||
-      String(product.categoryId || "").trim().toLowerCase() === requested
+      String(product.categoryId || "").trim().toUpperCase() === requestedId
     );
 
   } catch (error) {
