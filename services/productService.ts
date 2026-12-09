@@ -29,28 +29,15 @@ export async function getHiddenCategoryIds(): Promise<string[]> {
 }
 
 function isHiddenCategory(product: any, hiddenIds: string[]) {
-  const rawCategoryId = String(product.categoryId || "").trim();
-  const rawCategory = String(product.category || "").trim();
-  const candidate = (rawCategoryId || rawCategory).toUpperCase()
-    .replace(/[^A-Z0-9]+/g, "_")
-    .replace(/^_|_$/g, "");
+  const candidates = [product.categoryId, product.category]
+    .filter((value) => typeof value === "string" && value.trim())
+    .map((value: string) => value.trim().toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "_")
+      .replace(/^_|_$/g, ""));
 
-  // Current nested category IDs retain their root category as a prefix.
-  if (hiddenIds.some((id) => candidate === id || candidate.startsWith(`${id}_`))) {
-    return true;
-  }
-
-  // Older product records may have only a display-name category field.
-  const legacyNames: Record<string, string> = {
-    APPLIANCES: "APPLIANCES",
-    BOOKS: "BOOKS",
-    MOBILES: "MOBILES",
-    FURNITURE: "FURNITURE",
-    ELECTRONICS: "ELECTRONICS",
-    "KIDS FASHION": "KIDS_FASHION",
-  };
-  const legacyId = legacyNames[rawCategory.toUpperCase()];
-  return Boolean(legacyId && hiddenIds.includes(legacyId));
+  return hiddenIds.some((id) =>
+    candidates.some((candidate) => candidate === id || candidate.startsWith(`${id}_`))
+  );
 }
 
 /*
